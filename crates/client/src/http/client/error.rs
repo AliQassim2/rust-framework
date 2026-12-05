@@ -328,6 +328,18 @@ impl StdError for DecodeError {
 /// hold secrets. It takes text, so URLs that don't parse are redacted too.
 pub(super) fn redact(url: impl AsRef<str>) -> String {
     let url = url.as_ref();
+
+    // A password with an unencoded `/`, `?` or `#` stops a URL from parsing, and puts that
+    // character before the `@`, so such a URL loses everything up to its last `@`.
+    if url.contains('@')
+        && Url::parse(url).is_err()
+        && let Some((scheme, rest)) = url.split_once("://")
+        && let Some(at) = rest.rfind('@')
+    {
+        let rest = &rest[at + 1..];
+        return format!("{scheme}://{}", &rest[..rest.find(['?', '#']).unwrap_or(rest.len())]);
+    }
+
     let url = &url[..url.find(['?', '#']).unwrap_or(url.len())];
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_owned();
@@ -389,6 +401,26 @@ mod tests {
             "https://example.com/users/@taylor"
         );
         assert_eq!(redact("/users?token=secret"), "/users");
+    }
+
+    #[test]
+    fn redacting_removes_credentials_that_stop_a_url_from_parsing() {
+        assert_eq!(
+            redact("https://deploy:ab/cd+ef@api.example.com/v1"),
+            "https://api.example.com/v1"
+        );
+        assert_eq!(
+            redact("https://deploy:pa#ss@api.example.com/v1"),
+            "https://api.example.com/v1"
+        );
+        assert_eq!(
+            redact("https://deploy:pa?ss@api.example.com/v1?token=secret#top"),
+            "https://api.example.com/v1"
+        );
+        assert_eq!(
+            redact("https://deploy:ab/c@d@api.example.com/v1"),
+            "https://api.example.com/v1"
+        );
     }
 
     #[test]

@@ -910,6 +910,24 @@ async fn urls_without_an_http_scheme_are_invalid_even_when_faked() {
     .await;
 }
 
+#[tokio::test]
+async fn an_invalid_urls_error_leaves_out_its_credentials() {
+    let app = application();
+    app.scope(async || {
+        let error = client::get("https://deploy:ab/cd+ef@api.example.com/v1")
+            .await
+            .unwrap_err();
+        let message = error.to_string();
+
+        assert!(
+            message.contains("`https://api.example.com/v1` isn't valid"),
+            "{message}"
+        );
+        assert!(!message.contains("deploy") && !message.contains("cd+ef"), "{message}");
+    })
+    .await;
+}
+
 #[test]
 fn debug_output_hides_credentials() {
     let request = client::get("https://example.com")
